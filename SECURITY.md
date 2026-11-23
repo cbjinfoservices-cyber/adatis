@@ -25,6 +25,13 @@ configuration au démarrage et s'arrête en listant chaque écart
 | Vérification TLS jamais désactivée | `NODE_TLS_REJECT_UNAUTHORIZED` ≠ `0` |
 | Aucun envoi d'email par un service externe non accepté | `RESEND_API_KEY` seulement avec `ALLOW_EXTERNAL_MAIL=true` |
 
+Avec `AWX_CONNECTOR_URL=true`, l'URL effective est celle du connecteur Ascender
+en base et doit appartenir aux origines HTTPS `AWX_ALLOWED_ORIGINS`. Seul un
+administrateur peut la modifier, après confirmation qu'il s'agit de la même
+instance ; les sessions sont alors révoquées. Ce mécanisme ne doit pas servir
+à basculer vers une autre instance dont les identifiants de jobs et de modèles
+pourraient différer. Le package Compose initialise cette URL à l'installation.
+
 `deploy/deploy.sh` applique les mêmes règles avant toute modification du
 cluster. Le mode sans authentification n'existe qu'en développement local
 (`npm run dev:local`).

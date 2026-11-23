@@ -2,8 +2,8 @@
 # ASP Automation Service Portal — déploiement Docker Compose (sans Kubernetes)
 #
 #   cd deploy/compose
-#   cp env.example .env        # puis renseigner DB_PASSWORD, etc.
-#   docker compose up -d --build
+#   cp env.example .env        # puis renseigner NEXUS_REGISTRY, DB_PASSWORD, etc.
+#   docker compose up -d
 #
 # Le portail répond sur http://localhost:${HTTP_PORT:-8080}. Détails : README.md.
 # =============================================================================
@@ -18,12 +18,8 @@ x-hardened: &hardened
 
 services:
   postgres:
-    image: asp-postgres:local
-    build:
-      context: ../..
-      dockerfile: deploy/package/postgres.Dockerfile
-      pull: true
-      no_cache: true
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY est obligatoire}/asp-postgres:${NEXUS_IMAGE_TAG:-local}
+    pull_policy: always
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-asp_portal}
@@ -42,12 +38,8 @@ services:
   # Migrations SQL idempotentes (équivalent du Job asp-db-migrate) : exécutées
   # à chaque `up`, seules les nouvelles sont appliquées.
   migrate:
-    image: asp-postgres:local
-    build:
-      context: ../..
-      dockerfile: deploy/package/postgres.Dockerfile
-      pull: true
-      no_cache: true
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY est obligatoire}/asp-postgres:${NEXUS_IMAGE_TAG:-local}
+    pull_policy: always
     restart: "no"
     command: ["/bin/sh", "/sql/migrate.sh"]
     environment:
@@ -65,11 +57,8 @@ services:
 
   api:
     <<: *hardened
-    build:
-      context: ../../api
-      pull: true
-      no_cache: true
-    image: asp-api:local
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY est obligatoire}/asp-api:${NEXUS_IMAGE_TAG:-local}
+    pull_policy: always
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: "8080"
@@ -105,14 +94,8 @@ services:
 
   web:
     <<: *hardened
-    build:
-      context: ../..
-      dockerfile: Dockerfile
-      pull: true
-      no_cache: true
-      args:
-        BASE_PATH: /
-    image: asp-web:local
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY est obligatoire}/asp-web:${NEXUS_IMAGE_TAG:-local}
+    pull_policy: always
     # nginx-unprivileged écrit ses fichiers temporaires dans /tmp.
     tmpfs:
       - /tmp:size=64m
@@ -121,12 +104,8 @@ services:
   # Point d'entrée unique : /api -> API, le reste -> SPA (même origine, comme l'Ingress).
   gateway:
     <<: *hardened
-    image: asp-gateway:local
-    build:
-      context: ../..
-      dockerfile: deploy/compose/Dockerfile.gateway
-      pull: true
-      no_cache: true
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY est obligatoire}/asp-gateway:${NEXUS_IMAGE_TAG:-local}
+    pull_policy: always
     ports:
       - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
     volumes:

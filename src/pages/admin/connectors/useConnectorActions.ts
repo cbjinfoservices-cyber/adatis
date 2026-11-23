@@ -153,6 +153,15 @@ export default function useConnectorActions(
     if (await patchConnector(id, { name })) notify(t('admin_rename_saved', { name }));
   };
 
+  /** Ne pas recharger le store après la révocation de notre propre session. */
+  const updateEndpoint = async (connector: Connector, endpoint: string, sameInstance?: true): Promise<boolean> => {
+    if (connector.managed && (connector.kind !== 'ascender' || connector.endpointEditable !== true || sameInstance !== true)) return false;
+    await api.patch(`/connectors/${connector.id}`, connector.managed ? { endpoint, sameInstance: true } : { endpoint });
+    if (connector.managed) window.location.replace('/login');
+    else await reloadStore();
+    return true;
+  };
+
   /** Crée un connecteur non configuré pour l'adaptateur. Renvoie son id. */
   const addAdapter = async (adapter: AdapterOption) => {
     try {
@@ -213,7 +222,7 @@ export default function useConnectorActions(
         const match = configEntryMatches(items, entry, strategy);
         if (match) {
           await api.patch(`/connectors/${match.id}`, {
-            name: entry.name, endpoint: entry.endpoint, notes: entry.notes,
+            name: entry.name, ...(!match.managed ? { endpoint: entry.endpoint } : {}), notes: entry.notes,
           });
         } else {
           await api.post('/connectors', {
@@ -262,6 +271,7 @@ export default function useConnectorActions(
     syncAll,
     toggleMap,
     patchConnector,
+    updateEndpoint,
     renameConnector,
     addAdapter,
     duplicateConnector,

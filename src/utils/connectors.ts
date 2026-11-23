@@ -52,8 +52,10 @@ export interface Connector {
   notes?: string;
   retestRequiredAt?: string | null;
   configured?: boolean;
-  /** Connecteur Ascender : configuré par les variables AWX_*, tests réels. */
+  /** Connecteur Ascender du SSO et des jobs. Son URL est modifiable depuis sa fiche. */
   managed?: boolean;
+  /** Autorisation explicite de l'API pour modifier l'URL du connecteur géré. */
+  endpointEditable?: boolean;
   health: Health;
   latencyMs: number;
   uptime: number;

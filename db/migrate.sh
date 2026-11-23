@@ -15,12 +15,6 @@ set -eu
 
 echo "[migrate] cible ${PGUSER}@${PGHOST}:${PGPORT}/${PGDATABASE}"
 
-psql -v ON_ERROR_STOP=1 -q -c \
-  "CREATE TABLE IF NOT EXISTS schema_migrations (
-     version    text PRIMARY KEY,
-     applied_at timestamptz NOT NULL DEFAULT now()
-   )"
-
 echo "[migrate] attente de PostgreSQL"
 attempt=0
 until psql -tAc 'SELECT 1' >/dev/null 2>&1; do
@@ -31,6 +25,12 @@ until psql -tAc 'SELECT 1' >/dev/null 2>&1; do
   fi
   sleep 2
 done
+
+psql -v ON_ERROR_STOP=1 -q -c \
+  "CREATE TABLE IF NOT EXISTS schema_migrations (
+     version    text PRIMARY KEY,
+     applied_at timestamptz NOT NULL DEFAULT now()
+   )"
 
 if [ -n "$(psql -tAc "SELECT to_regclass('public.services')")" ]; then
   echo "[migrate] schéma existant détecté : baseline des scripts initiaux"

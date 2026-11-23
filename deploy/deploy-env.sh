@@ -8,7 +8,7 @@
 #
 #   --env          dev | staging | prod   (profil : deploy/environments/<env>.env)
 #   --target       k8s (deploy/deploy.sh) | compose (deploy/compose)
-#   --skip-build   réutilise les images déjà publiées
+#   --skip-build   réutilise les images déjà publiées (k8s)
 #   --reset-db     réinitialise la base (k8s ; interdit en prod)
 #   --no-ingress   cluster sans contrôleur Ingress (k8s)
 #   --dry-run      valide le profil et affiche le résultat sans rien déployer
@@ -104,6 +104,8 @@ else
   [ "${ENV_NAME}" != prod ] || fail "prod ne se déploie pas avec Docker Compose (pas de TLS PostgreSQL) : utiliser --target k8s"
   [ "${RESET_DB}" = false ]   || fail "--reset-db n'est pas disponible avec compose"
   [ "${NO_INGRESS}" = false ] || fail "--no-ingress n'est pas disponible avec compose"
+  [ "${SKIP_BUILD}" = false ] || fail "--skip-build est réservé à k8s ; compose utilise toujours les images Nexus"
+  [ -n "${NEXUS_REGISTRY:-}" ] || fail "NEXUS_REGISTRY est obligatoire avec compose"
   [ -n "${DB_PASSWORD:-}" ]   || fail "DB_PASSWORD est obligatoire avec compose"
   if [ "${ENV_NAME}" != dev ]; then
     [ -n "${TOKEN_ENCRYPTION_KEY:-}" ] || fail "TOKEN_ENCRYPTION_KEY est obligatoire pour ${ENV_NAME}"
@@ -117,9 +119,6 @@ else
     exit 0
   fi
 
-  UP_ARGS=(up -d)
-  if [ "${SKIP_BUILD}" = false ]; then UP_ARGS+=(--build); fi
-
   ok "Déploiement ${ENV_NAME} avec Docker Compose (projet asp-portal-${ENV_NAME})"
-  "${COMPOSE[@]}" "${UP_ARGS[@]}"
+  "${COMPOSE[@]}" up -d
 fi

@@ -15,6 +15,7 @@
  */
 
 const trimSlash = (value) => String(value || '').trim().replace(/\/+$/, '');
+const { q } = require('./db');
 
 const readConfig = () => {
   const baseUrl = trimSlash(process.env.AWX_BASE_URL);
@@ -34,6 +35,35 @@ const readConfig = () => {
     redirectUri,
     configured: Boolean(baseUrl && clientId && clientSecret),
   };
+};
+
+const normalizeConnectorUrl = (value) => {
+  let url;
+  try {
+    url = new URL(String(value || '').trim());
+  } catch {
+    throw Object.assign(new Error('URL Ascender invalide'), { status: 400, code: 'invalid_ascender_url' });
+  }
+  if ((url.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && url.protocol === 'http:'))
+    || url.username || url.password || url.search || url.hash) {
+    throw Object.assign(new Error('URL Ascender invalide'), { status: 400, code: 'invalid_ascender_url' });
+  }
+  const allowed = String(process.env.AWX_ALLOWED_ORIGINS || '').split(',').map((item) => item.trim()).filter(Boolean);
+  if ((process.env.NODE_ENV === 'production' || allowed.length) && !allowed.includes(url.origin)) {
+    throw Object.assign(new Error('Origine Ascender non autorisée'), { status: 400, code: 'ascender_origin_forbidden' });
+  }
+  return trimSlash(url.href).replace(/\/api\/v2$/i, '');
+};
+
+const effectiveConfig = async () => {
+  const config = readConfig();
+  if (process.env.AWX_CONNECTOR_URL !== 'true') return config;
+  const { rows } = await q("SELECT endpoint FROM connectors WHERE kind = 'ascender' AND managed = true");
+  if (rows.length !== 1 || !rows[0].endpoint || rows[0].endpoint === '—') {
+    throw new Error("URL du connecteur Ascender non initialisée");
+  }
+  const baseUrl = normalizeConnectorUrl(rows[0].endpoint);
+  return { ...config, baseUrl, configured: Boolean(baseUrl && config.clientId && config.clientSecret) };
 };
 
 const timeoutMs = () => {
@@ -80,8 +110,8 @@ const postForm = async (url, form, clientId, clientSecret) => {
   return payload || {};
 };
 
-const authorizeUrl = ({ state, redirectUri }) => {
-  const config = readConfig();
+const authorizeUrl = async ({ state, redirectUri }) => {
+  const config = await effectiveConfig();
   if (!config.baseUrl) throw new Error('AWX_BASE_URL non configuré');
   const url = new URL(`${config.baseUrl}/o/authorize/`);
   url.searchParams.set('response_type', 'code');
@@ -93,7 +123,7 @@ const authorizeUrl = ({ state, redirectUri }) => {
 };
 
 const exchangeCode = async ({ code, redirectUri }) => {
-  const config = readConfig();
+  const config = await effectiveConfig();
   return postForm(
     `${config.baseUrl}/o/token/`,
     {
@@ -107,7 +137,7 @@ const exchangeCode = async ({ code, redirectUri }) => {
 };
 
 const refreshAccessToken = async (refreshToken) => {
-  const config = readConfig();
+  const config = await effectiveConfig();
   return postForm(
     `${config.baseUrl}/o/token/`,
     {
@@ -126,7 +156,7 @@ const refreshAccessToken = async (refreshToken) => {
  * @param {{ method?: string, body?: string }} [options]
  */
 const apiRequest = async (path, accessToken, { method = 'GET', body } = {}) => {
-  const config = readConfig();
+  const config = await effectiveConfig();
   const response = await fetch(`${config.baseUrl}${path}`, {
     method,
     headers: {
@@ -159,7 +189,7 @@ const apiGet = (path, accessToken) => apiRequest(path, accessToken);
  * Ascender. Sert au test réel du connecteur Ascender.
  */
 const ping = async () => {
-  const config = readConfig();
+  const config = await effectiveConfig();
   if (!config.baseUrl) throw new Error('AWX_BASE_URL non configuré');
   const started = Date.now();
   const response = await fetch(`${config.baseUrl}/api/v2/ping/`, {
@@ -291,7 +321,7 @@ const fetchWorkflowNodes = async (workflowJobId, accessToken) => {
     `/api/v2/workflow_jobs/${id}/workflow_nodes/?page_size=100&order_by=id`,
     accessToken,
   );
-  return (payload?.results || []).map((node) => {
+  return Promise.all((payload?.results || []).map(async (node) => {
     const job = node?.summary_fields?.job || null;
     const nodeJobId = Number(job?.id) || null;
     return {
@@ -305,13 +335,13 @@ const fetchWorkflowNodes = async (workflowJobId, accessToken) => {
       type: String(job?.type || node?.unified_job_template?.type || 'job_template'),
       status: String(job?.status || 'pending'),
       jobId: nodeJobId,
-      jobUrl: nodeJobId ? jobUrl(nodeJobId) : '',
+      jobUrl: nodeJobId ? await jobUrl(nodeJobId) : '',
       startedAt: job?.started || null,
       finishedAt: job?.finished || null,
       elapsed: Number(job?.elapsed) || 0,
       failed: Boolean(job?.failed),
     };
-  });
+  }));
 };
 
 /**
@@ -335,7 +365,7 @@ const OUTPUT_MAX_BYTES = 256 * 1024;
 const fetchJobOutput = async (jobId, accessToken) => {
   const id = Number(jobId);
   if (!Number.isInteger(id) || id <= 0) throw new Error('Job Ascender invalide');
-  const config = readConfig();
+  const config = await effectiveConfig();
   const path = `/api/v2/jobs/${id}/stdout/?format=txt`;
   const response = await fetch(`${config.baseUrl}${path}`, {
     headers: { Accept: 'text/plain', Authorization: `Bearer ${accessToken}` },
@@ -354,16 +384,16 @@ const fetchJobOutput = async (jobId, accessToken) => {
 };
 
 /** Lien direct vers l'écran du job dans l'interface AWX. */
-const jobUrl = (jobId) => {
-  const config = readConfig();
+const jobUrl = async (jobId) => {
+  const config = await effectiveConfig();
   const id = Number(jobId);
   if (!config.baseUrl || !Number.isInteger(id) || id <= 0) return '';
   return `${config.baseUrl}/#/jobs/playbook/${id}`;
 };
 
 /** Lien direct vers l'écran d'un workflow dans l'interface AWX. */
-const workflowJobUrl = (workflowJobId) => {
-  const config = readConfig();
+const workflowJobUrl = async (workflowJobId) => {
+  const config = await effectiveConfig();
   const id = Number(workflowJobId);
   if (!config.baseUrl || !Number.isInteger(id) || id <= 0) return '';
   return `${config.baseUrl}/#/jobs/workflow/${id}`;
@@ -374,8 +404,8 @@ const workflowJobUrl = (workflowJobId) => {
  * AWX ne renvoie déjà que ce que le jeton peut voir : on retire en plus ceux
  * dont les capacités interdisent explicitement le lancement.
  */
-const stripBaseUrl = (url) => {
-  const config = readConfig();
+const stripBaseUrl = async (url) => {
+  const config = await effectiveConfig();
   const text = String(url || '');
   if (!text) return '';
   return text.startsWith(config.baseUrl) ? text.slice(config.baseUrl.length) : text;
@@ -405,7 +435,7 @@ const collectTemplateIds = async (accessToken, path) => {
         projects.set(id, { id: projectId, name: String(project?.name || `#${projectId}`) });
       }
     });
-    next = payload?.next ? stripBaseUrl(payload.next) : '';
+    next = payload?.next ? await stripBaseUrl(payload.next) : '';
   }
   return { ids, projects };
 };
@@ -445,7 +475,7 @@ const collectTemplateList = async (accessToken, path, kind) => {
           : {}),
       });
     });
-    next = payload?.next ? stripBaseUrl(payload.next) : '';
+    next = payload?.next ? await stripBaseUrl(payload.next) : '';
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 };
@@ -531,6 +561,8 @@ const fetchIdentity = async (accessToken) => {
 
 module.exports = {
   readConfig,
+  effectiveConfig,
+  normalizeConnectorUrl,
   authorizeUrl,
   exchangeCode,
   refreshAccessToken,

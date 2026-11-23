@@ -180,7 +180,9 @@ export default function ConnectorsPage() {
                 batchHistory={batchTests}
                 onTestAllRetest={testAllRetest}
                 onToggleMap={(itemId) => actions.toggleMap(detailConnector, itemId)}
-                onUpdateEndpoint={(endpoint) => void actions.patchConnector(detailConnector.id, { endpoint })}
+                onUpdateEndpoint={(endpoint, sameInstance) => readOnly
+                  ? Promise.resolve(false)
+                  : actions.updateEndpoint(detailConnector, endpoint, sameInstance)}
                 onTest={(endpoint) => actions.runServerTest(detailConnector, endpoint)}
                 onRename={(name) => actions.renameConnector(detailConnector.id, name)}
                 onNotes={(notes) => void actions.patchConnector(detailConnector.id, { notes })}

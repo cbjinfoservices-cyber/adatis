@@ -119,7 +119,7 @@ router.get('/requests/:id/awx/workflow', async (req, res, next) => {
     return res.json({
       nodes,
       jobId: Number(row.awx_job_id),
-      jobUrl: awx.workflowJobUrl(row.awx_job_id),
+      jobUrl: await awx.workflowJobUrl(row.awx_job_id),
     });
   } catch (err) { return next(err); }
 });

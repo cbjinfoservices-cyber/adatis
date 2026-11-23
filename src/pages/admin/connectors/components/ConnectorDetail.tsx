@@ -25,7 +25,7 @@ export default function ConnectorDetail({
   testingAll: boolean;
   onTestAllRetest: () => void;
   onToggleMap: (itemId: string) => void;
-  onUpdateEndpoint: (endpoint: string) => void;
+  onUpdateEndpoint: (endpoint: string, sameInstance?: true) => Promise<boolean>;
   /** Test réel côté API (avec une nouvelle URL éventuelle) : renvoie l'entrée enregistrée. */
   onTest: (endpoint?: string) => Promise<ConnectorTestEntry | null>;
   onRename: (name: string) => void;

@@ -42,7 +42,7 @@ export default function RetestBanner({ retestRequiredAt, retestCount, testingAll
       <button
         type="button"
         onClick={editor.test}
-        disabled={editor.testing || readOnly}
+        disabled={editor.testing || editor.saving || readOnly}
         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-accent-600 hover:bg-accent-700 text-background-50 dark:text-foreground-950 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
       >
         <i className={editor.testing ? 'ri-loader-4-line animate-spin' : 'ri-pulse-line'} />

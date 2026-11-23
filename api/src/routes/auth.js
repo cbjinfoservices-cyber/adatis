@@ -42,39 +42,41 @@ const redirectToLogin = (req, res, code) => {
 };
 
 /** Configuration publique : rien de sensible, juste de quoi afficher l'écran de connexion. */
-router.get('/config', (req, res) => {
-  const config = awx.readConfig();
-  res.json({
-    mode: authMode(),
-    provider: 'awx',
-    configured: config.configured,
-    loginUrl: '/api/auth/login',
-    redirectUri: callbackUrl(req),
-    scopes: config.scopes,
-    checks: {
-      baseUrl: Boolean(config.baseUrl),
-      clientId: Boolean(config.clientId),
-      clientSecret: Boolean(config.clientSecret),
-      redirectUri: Boolean(callbackUrl(req)),
-    },
-    adminUsernames: awx.adminUsernames().length,
-    sessionHours: (() => {
-      const parsed = Number(process.env.SESSION_TTL_HOURS);
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : 12;
-    })(),
-    sessionIdleMinutes: sessionIdleMinutes(),
-  });
+router.get('/config', async (req, res, next) => {
+  try {
+    const config = await awx.effectiveConfig();
+    return res.json({
+      mode: authMode(),
+      provider: 'awx',
+      configured: config.configured,
+      loginUrl: '/api/auth/login',
+      redirectUri: callbackUrl(req),
+      scopes: config.scopes,
+      checks: {
+        baseUrl: Boolean(config.baseUrl),
+        clientId: Boolean(config.clientId),
+        clientSecret: Boolean(config.clientSecret),
+        redirectUri: Boolean(callbackUrl(req)),
+      },
+      adminUsernames: awx.adminUsernames().length,
+      sessionHours: (() => {
+        const parsed = Number(process.env.SESSION_TTL_HOURS);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 12;
+      })(),
+      sessionIdleMinutes: sessionIdleMinutes(),
+    });
+  } catch (err) { return next(err); }
 });
 
 /** Étape 1 : redirection vers l'écran de connexion AWX. */
-router.get('/login', (req, res) => {
+router.get('/login', async (req, res) => {
   const mode = authMode();
   if (mode !== 'awx') return res.redirect(302, `${frontendOrigin(req)}/login?auth_error=${mode}`);
   const next = safeNext(req.query.next);
   const state = `${crypto.randomBytes(16).toString('hex')}|${next}`;
   setStateCookie(res, req, state);
   try {
-    return res.redirect(302, awx.authorizeUrl({ state, redirectUri: callbackUrl(req) }));
+    return res.redirect(302, await awx.authorizeUrl({ state, redirectUri: callbackUrl(req) }));
   } catch (err) {
     console.error('[auth] authorize', err.message);
     return redirectToLogin(req, res, 'awx_unreachable');

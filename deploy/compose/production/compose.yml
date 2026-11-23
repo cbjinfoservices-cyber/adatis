@@ -1,0 +1,135 @@
+name: asp-portal-prod
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY obligatoire}/asp-postgres:${NEXUS_IMAGE_TAG:?NEXUS_IMAGE_TAG obligatoire}
+    pull_policy: always
+    restart: unless-stopped
+    command:
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/asp-pg/server.crt
+      - -c
+      - ssl_key_file=/etc/asp-pg/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - hba_file=/etc/asp-pg/pg_hba.conf
+      - -c
+      - password_encryption=scram-sha-256
+    environment:
+      POSTGRES_DB: asp_portal
+      POSTGRES_USER: asp
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD obligatoire}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ${ASP_STATE_DIR:?ASP_STATE_DIR obligatoire}/pg-tls/server.crt:/etc/asp-pg/server.crt:ro
+      - ${ASP_STATE_DIR}/pg-tls/server.key:/etc/asp-pg/server.key:ro
+      - ./pg_hba.conf:/etc/asp-pg/pg_hba.conf:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY obligatoire}/asp-postgres:${NEXUS_IMAGE_TAG:?NEXUS_IMAGE_TAG obligatoire}
+    pull_policy: always
+    restart: "no"
+    command: ["/bin/sh", "/sql/migrate.sh"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: asp_portal
+      PGUSER: asp
+      PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD obligatoire}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /etc/asp-pg/ca.crt
+    volumes:
+      - ./db:/sql:ro
+      - ${ASP_STATE_DIR:?ASP_STATE_DIR obligatoire}/pg-tls/ca.crt:/etc/asp-pg/ca.crt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+
+  api:
+    <<: *hardened
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY obligatoire}/asp-api:${NEXUS_IMAGE_TAG:?NEXUS_IMAGE_TAG obligatoire}
+    pull_policy: always
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      DATABASE_URL: postgres://asp:${DB_PASSWORD:?DB_PASSWORD obligatoire}@postgres:5432/asp_portal
+      PG_SSL: "true"
+      PG_SSL_CA_FILE: /etc/asp-pg/ca.crt
+      PORTAL_URL: ${PORTAL_URL:?PORTAL_URL obligatoire}
+      COOKIE_SECURE: "true"
+      AUTH_MODE: awx
+      AWX_BASE_URL: ${AWX_BASE_URL:?AWX_BASE_URL obligatoire}
+      AWX_CONNECTOR_URL: "true"
+      AWX_ALLOWED_ORIGINS: ${AWX_ALLOWED_ORIGINS:?AWX_ALLOWED_ORIGINS obligatoire}
+      AWX_CLIENT_ID: ${AWX_CLIENT_ID:?AWX_CLIENT_ID obligatoire}
+      AWX_CLIENT_SECRET: ${AWX_CLIENT_SECRET:?AWX_CLIENT_SECRET obligatoire}
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?TOKEN_ENCRYPTION_KEY obligatoire}
+      CONNECTOR_ALLOWED_HOSTS: ${CONNECTOR_ALLOWED_HOSTS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-}
+    volumes:
+      - ${ASP_STATE_DIR:?ASP_STATE_DIR obligatoire}/pg-tls/ca.crt:/etc/asp-pg/ca.crt:ro
+      - ${ASP_STATE_DIR}/trusted-ca:/etc/asp-ca:ro
+    tmpfs:
+      - /tmp:size=64m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [backend, frontend]
+
+  web:
+    <<: *hardened
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY obligatoire}/asp-web:${NEXUS_IMAGE_TAG:?NEXUS_IMAGE_TAG obligatoire}
+    pull_policy: always
+    tmpfs:
+      - /tmp:size=64m
+    networks: [frontend]
+
+  gateway:
+    <<: *hardened
+    image: ${NEXUS_REGISTRY:?NEXUS_REGISTRY obligatoire}/asp-gateway:${NEXUS_IMAGE_TAG:?NEXUS_IMAGE_TAG obligatoire}
+    pull_policy: always
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    tmpfs:
+      - /tmp:size=64m
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    networks: [frontend]
+
+volumes:
+  postgres-data:
+
+networks:
+  backend:
+    internal: true
+  frontend:

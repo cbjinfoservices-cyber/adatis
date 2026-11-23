@@ -2,6 +2,7 @@ const express = require('express');
 const { q, withTransaction } = require('../db');
 const m = require('../mappers');
 const ascender = require('../ascenderConnector');
+const awx = require('../awx');
 const { probeEndpoint } = require('../endpointProbe');
 
 const router = express.Router();
@@ -216,7 +217,7 @@ router.patch('/connectors/:id/catalog/:itemId', async (req, res, next) => {
 
 router.patch('/connectors/:id', async (req, res, next) => {
   try {
-    const { name, endpoint, notes } = req.body || {};
+    const { name, endpoint, notes, sameInstance } = req.body || {};
     const author = req.auth?.user?.name || 'Administrateur local';
     const current = await q('SELECT * FROM connectors WHERE id = $1', [req.params.id]);
     if (!current.rows.length) return res.status(404).json({ error: 'connector_not_found' });
@@ -231,12 +232,18 @@ router.patch('/connectors/:id', async (req, res, next) => {
       changes.push(`name = $${params.length}`);
       history.push({ field: 'name', from: before.name, to: name.trim() });
     }
-    // L'URL d'Ascender vient de AWX_BASE_URL : elle ne se modifie pas ici.
-    if (!ascender.isManaged(before)
-      && typeof endpoint === 'string' && endpoint.trim() && endpoint !== before.endpoint) {
-      params.push(endpoint.trim());
+    const managedUrl = ascender.isManaged(before) && process.env.AWX_CONNECTOR_URL === 'true';
+    const nextEndpoint = managedUrl && endpoint !== undefined
+      ? awx.normalizeConnectorUrl(endpoint)
+      : (typeof endpoint === 'string' ? endpoint.trim() : '');
+    if ((!ascender.isManaged(before) || managedUrl)
+      && nextEndpoint && nextEndpoint !== before.endpoint) {
+      if (managedUrl && sameInstance !== true) {
+        return res.status(400).json({ error: 'ascender_same_instance_confirmation_required' });
+      }
+      params.push(nextEndpoint);
       changes.push(`endpoint = $${params.length}`);
-      history.push({ field: 'endpoint', from: before.endpoint, to: endpoint.trim() });
+      history.push({ field: 'endpoint', from: before.endpoint, to: nextEndpoint });
     }
     if (typeof notes === 'string' && notes !== before.notes) {
       params.push(notes);
@@ -248,6 +255,10 @@ router.patch('/connectors/:id', async (req, res, next) => {
 
     params.push(req.params.id);
     await withTransaction(async (client) => {
+      if (managedUrl && history.some((change) => change.field === 'endpoint')) {
+        await client.query('SELECT id FROM connectors WHERE id = $1 FOR UPDATE', [req.params.id]);
+        await client.query('DELETE FROM auth_sessions');
+      }
       await client.query(
         `UPDATE connectors SET ${changes.join(', ')}, retest_required_at = now() WHERE id = $${params.length}`,
         params,

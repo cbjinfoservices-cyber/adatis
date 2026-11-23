@@ -5,18 +5,16 @@ const { ensureAccessToken } = require('./auth');
 /**
  * Connecteur Ascender (distribution d'AWX) : le seul connecteur réel du portail.
  *
- * Sa configuration est celle du SSO et du lancement des jobs (variables AWX_*) :
- * la ligne `connectors` correspondante (managed = true) ne conserve que le nom,
- * les notes, l'historique des tests et le catalogue importé. L'URL, l'état de
- * configuration, les contrôles et les volumes de jobs sont calculés en direct.
+ * La configuration OAuth reste dans les variables AWX_*. Si AWX_CONNECTOR_URL
+ * est actif, l'URL utilisée pour le SSO et les jobs est celle du connecteur.
  */
 
 const KIND = 'ascender';
 
 const isManaged = (row) => Boolean(row?.managed);
 
-const apiEndpoint = () => {
-  const { baseUrl } = awx.readConfig();
+const apiEndpoint = (config) => {
+  const { baseUrl } = config;
   return baseUrl ? `${baseUrl}/api/v2/` : '—';
 };
 
@@ -38,8 +36,7 @@ const jobStats = async () => {
 };
 
 /** Remplace les champs simulés d'un connecteur géré par les valeurs réelles. */
-const overlay = (connector, stats) => {
-  const config = awx.readConfig();
+const overlay = (connector, stats, config) => {
   const configured = Boolean(config.baseUrl);
   const lastTest = connector.tests[0] || null;
   const okTests = connector.tests.filter((entry) => entry.ok).length;
@@ -47,8 +44,9 @@ const overlay = (connector, stats) => {
   return {
     ...connector,
     managed: true,
-    endpoint: apiEndpoint(),
-    endpointDefault: apiEndpoint(),
+    endpoint: apiEndpoint(config),
+    endpointDefault: apiEndpoint(config),
+    endpointEditable: process.env.AWX_CONNECTOR_URL === 'true',
     configured,
     authMode: 'OAuth2 · jeton de chaque utilisateur',
     health: configured ? connector.health : 'pending',
@@ -59,7 +57,7 @@ const overlay = (connector, stats) => {
     successRate: stats.successRate,
     checks: [
       {
-        label: { fr: 'URL Ascender (AWX_BASE_URL)', en: 'Ascender URL (AWX_BASE_URL)' },
+        label: { fr: 'URL Ascender', en: 'Ascender URL' },
         ok: configured,
       },
       {
@@ -82,15 +80,15 @@ const overlay = (connector, stats) => {
 const overlayAll = async (rows, connectors) => {
   const managedIds = new Set(rows.filter(isManaged).map((row) => row.id));
   if (!managedIds.size) return connectors;
-  const stats = await jobStats();
+  const [stats, config] = await Promise.all([jobStats(), awx.effectiveConfig()]);
   return connectors.map((connector) => (
-    managedIds.has(connector.id) ? overlay(connector, stats) : connector
+    managedIds.has(connector.id) ? overlay(connector, stats, config) : connector
   ));
 };
 
 /** Test réel : ping de l'API Ascender, enregistré dans connector_tests. */
 const runTest = async (connectorId) => {
-  const configured = Boolean(awx.readConfig().baseUrl);
+  const configured = Boolean((await awx.effectiveConfig()).baseUrl);
   let result;
   try {
     const pong = await awx.ping();

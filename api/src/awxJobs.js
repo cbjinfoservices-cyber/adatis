@@ -208,7 +208,7 @@ const launchForRequest = async ({
       : await awx.launchJobTemplate({ templateId: template.id, accessToken: token, extraVars });
 
     const jobId = template.kind === 'workflow' ? launched.workflowJobId : launched.jobId;
-    const jobUrl = template.kind === 'workflow' ? awx.workflowJobUrl(jobId) : awx.jobUrl(jobId);
+    const jobUrl = template.kind === 'workflow' ? await awx.workflowJobUrl(jobId) : await awx.jobUrl(jobId);
 
     await saveJob({
       requestId: request.id,
@@ -363,7 +363,7 @@ const syncRequest = async ({ request, session } = {}) => {
 
     return {
       jobId: job.jobId,
-      jobUrl: kind === 'workflow' ? awx.workflowJobUrl(job.jobId) : awx.jobUrl(job.jobId),
+      jobUrl: kind === 'workflow' ? await awx.workflowJobUrl(job.jobId) : await awx.jobUrl(job.jobId),
       kind,
       status: job.status,
       portalStatus: mapped,
@@ -409,11 +409,11 @@ const listAttempts = async (requestId) => {
        FROM job_attempts WHERE request_id = $1 ORDER BY attempt DESC`,
     [requestId],
   );
-  return rows.map((row) => ({
+  return Promise.all(rows.map(async (row) => ({
     attempt: Number(row.attempt),
     jobId: row.awx_job_id ? Number(row.awx_job_id) : null,
     jobUrl: row.awx_job_id
-      ? (row.kind === 'workflow' ? awx.workflowJobUrl(row.awx_job_id) : awx.jobUrl(row.awx_job_id))
+      ? (row.kind === 'workflow' ? await awx.workflowJobUrl(row.awx_job_id) : await awx.jobUrl(row.awx_job_id))
       : '',
     kind: row.kind,
     templateName: row.template_name,
@@ -423,7 +423,7 @@ const listAttempts = async (requestId) => {
     launchedAt: row.launched_at instanceof Date ? row.launched_at.toISOString() : row.launched_at,
     finishedAt: row.finished_at instanceof Date ? row.finished_at.toISOString() : row.finished_at || null,
     elapsedSec: Number(row.elapsed_sec) || 0,
-  }));
+  })));
 };
 
 module.exports = {

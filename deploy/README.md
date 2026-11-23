@@ -46,9 +46,14 @@ Règles appliquées avant tout déploiement :
   Chaque environnement doit avoir son propre cluster, car les manifestes utilisent
   le namespace `asp-portal` en dur.
 - `--reset-db` interdit en prod.
-- prod n'est pas déployable avec Compose (pas de TLS PostgreSQL).
+- le Compose de développement ne permet pas de déployer en production (pas
+  de TLS PostgreSQL). Un package Linux distinct est décrit dans
+  [compose/production/README.md](compose/production/README.md).
 
-`--skip-build` réutilise les images ; `--dry-run` valide sans rien modifier.
+Pour Compose, renseigner `NEXUS_REGISTRY` et `NEXUS_IMAGE_TAG` dans le profil :
+les images sont téléchargées depuis Nexus, sans construction locale. Voir
+[compose/README.md](compose/README.md) pour leur publication.
+`--skip-build` est réservé à Kubernetes ; `--dry-run` valide sans rien modifier.
 Les deux scripts appliquent les mêmes règles : les mettre à jour ensemble.
 
 ## 1. Prérequis

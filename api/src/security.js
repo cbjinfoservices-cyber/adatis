@@ -44,6 +44,9 @@ const configProblems = () => {
   } else if (!httpsUrl(env('AWX_BASE_URL'))) {
     problems.push('AWX_BASE_URL doit être en https://.');
   }
+  if (env('AWX_CONNECTOR_URL') === 'true' && !env('AWX_ALLOWED_ORIGINS')) {
+    problems.push('AWX_ALLOWED_ORIGINS doit contenir les origines Ascender autorisées.');
+  }
   if (!httpsUrl(env('PORTAL_URL'))) {
     problems.push('PORTAL_URL doit être renseignée en https:// (origine de confiance du portail).');
   }

@@ -107,6 +107,7 @@ Détail complet, exploitation et points hors code : [SECURITY.md](SECURITY.md).
 | `AUTH_MODE` | `awx` (obligatoire en production) ou `disabled` (développement local) |
 | `PORTAL_URL` | Origine publique du portail, en https (obligatoire en production) |
 | `AWX_BASE_URL`, `AWX_CLIENT_ID`, `AWX_CLIENT_SECRET` | Instance Ascender et application OAuth2 |
+| `AWX_CONNECTOR_URL`, `AWX_ALLOWED_ORIGINS` | En Compose production : URL gérée par le connecteur et origines HTTPS autorisées par l'exploitation |
 | `AWX_REDIRECT_URI` | Défaut : `<PORTAL_URL>/api/auth/callback` |
 | `TOKEN_ENCRYPTION_KEY` | Clé AES-256 (32 octets base64), obligatoire en production |
 | `TOKEN_ENCRYPTION_KEYS_PREVIOUS` | Anciennes clés pendant une rotation (`node scripts/rotate-keys.js`) |
@@ -123,3 +124,6 @@ Détail complet, exploitation et points hors code : [SECURITY.md](SECURITY.md).
 | `JOB_NOTIFY_EMAIL` | Email au demandeur à la fin de son job, si un transport email est configuré (`true`) |
 
 Le détail du déploiement Kubernetes est dans `deploy/README.md`.
+Pour le package Compose de production, `AWX_BASE_URL` initialise le connecteur ;
+les changements ultérieurs passent par l'interface d'administration et
+déconnectent toutes les sessions. Voir [deploy/compose/production/README.md](deploy/compose/production/README.md).

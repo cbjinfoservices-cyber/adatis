@@ -71,6 +71,8 @@ if ($Environment -eq 'prod') {
 }
 if ($ResetDb)   { throw "-ResetDb n'est pas disponible avec compose" }
 if ($NoIngress) { throw "-NoIngress n'est pas disponible avec compose" }
+if ($SkipBuild) { throw '-SkipBuild est reserve a k8s ; compose utilise toujours les images Nexus' }
+if (-not (Get-ProfileValue 'NEXUS_REGISTRY')) { throw 'NEXUS_REGISTRY est obligatoire avec compose' }
 if (-not (Get-ProfileValue 'DB_PASSWORD')) { throw 'DB_PASSWORD est obligatoire avec compose' }
 if ($Environment -ne 'dev' -and -not (Get-ProfileValue 'TOKEN_ENCRYPTION_KEY')) {
     throw "TOKEN_ENCRYPTION_KEY est obligatoire pour $Environment"
@@ -87,8 +89,6 @@ if ($DryRun) {
     return
 }
 
-$up = @('up', '-d')
-if (-not $SkipBuild) { $up += '--build' }
 Write-Host "Deploiement $Environment avec Docker Compose (projet asp-portal-$Environment)"
-& docker @base @up
+& docker @base up -d
 if ($LASTEXITCODE -ne 0) { throw "docker compose a echoue (code $LASTEXITCODE)" }
